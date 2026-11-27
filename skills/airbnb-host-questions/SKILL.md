@@ -14,7 +14,7 @@ Draft a short, friendly, ready-to-send message to confirm deal-breakers before b
 # Workflow
 
 1. **If a specific listing URL, room ID, or listing text is provided**:
-   - Inspect it first (`airbnb --room <id> --reviews` when the details are not already in context).
+   - Inspect it first (`bnbingo --room <id> --reviews` when the details are not already in context).
    - Check amenities, description, house rules, and recent guest reviews against the checklist below.
    - **Drop any item already clearly confirmed** (e.g., skip laundry if an in-unit washer is confirmed; skip Wi-Fi speed if an official speed-test badge ≥100 Mbps is present; skip check-in if 24/7 smart-lock self check-in is stated; skip AC in cool/mild climates).
    - **Targeted follow-ups**: If the listing or reviews hint at a specific caveat (e.g., *"registered guests only"*, *"street noise"*, *"basic kitchen"*, *"ambient water"*), ask directly about that detail instead of a generic question.

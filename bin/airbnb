@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-export BNBINGO_HOME="${BNBINGO_HOME:-$HOME/repos/bnbingo}"
-exec bnbingo "$@"
