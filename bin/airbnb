@@ -1,2 +1,3 @@
 #!/usr/bin/env bash
-exec uv run --project "$(dirname "$0")/../airbnb" airbnb "$@"
+export BNBINGO_HOME="${BNBINGO_HOME:-$HOME/repos/bnbingo}"
+exec bnbingo "$@"
