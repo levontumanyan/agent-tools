@@ -375,6 +375,43 @@ def resolve_cmux_bin() -> str:
 	return str(bundled) if bundled.exists() else ""
 
 
+def cmux_json(args: list[str]) -> dict:
+	cmux_bin = resolve_cmux_bin()
+	if not cmux_bin:
+		return {}
+	try:
+		out = subprocess.check_output(
+			[cmux_bin, *args, "--json"],
+			text=True,
+			stderr=subprocess.DEVNULL,
+			timeout=5,
+		)
+		obj = json.loads(out)
+		return obj if isinstance(obj, dict) else {}
+	except Exception:
+		return {}
+
+
+def get_focused_surface_id() -> str:
+	"""UUID of the cmux surface with keyboard focus; empty when cmux is absent."""
+	focused = cmux_json(["identify", "--no-caller"]).get("focused") or {}
+	ref = focused.get("surface_ref", "")
+	workspace = focused.get("workspace_ref", "")
+	if not ref:
+		return ""
+	for surface in cmux_json(["list-pane-surfaces", "--workspace", workspace]).get("surfaces", []):
+		if surface.get("ref") == ref:
+			return surface.get("id", "")
+	return ""
+
+
+def is_in_use(proc: dict, tty_sec: float, grace_sec: float, focused_surface: str) -> bool:
+	"""cmux redraws touch every tty on layout changes, so use focus, not mtime."""
+	if focused_surface and proc.get("surface_id"):
+		return proc["surface_id"] == focused_surface
+	return tty_sec < grace_sec
+
+
 def _wrap_field(label: str, text: str, width: int = 84) -> list[str]:
 	wrapped = textwrap.wrap(text, width=width) or [text]
 	out = [f"  \033[1;34m{label:<13}\033[0m {wrapped[0]}"]
@@ -467,6 +504,9 @@ def cmd_status(args: argparse.Namespace) -> int:
 		print(f"OpenCode DB not found at {DB_PATH}")
 		return 1
 	attribute_sessions(cur, procs)
+	focused_surface = get_focused_surface_id()
+	for proc in procs:
+		proc["surface_id"], _ = get_cmux_env(proc["pid"])
 	now_ms = _now_ms()
 	rows = []
 	for proc in procs:
@@ -477,7 +517,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 		proc_hr = proc["elapsed_sec"] / 3600 if proc["elapsed_sec"] != float("inf") else float("inf")
 		tty_hr = get_tty_idle_sec(proc["tty"]) / 3600
 		eff = min(conv_hr, proc_hr)
-		in_use = tty_hr * 3600 < getattr(args, "tty_grace_min", 15.0) * 60
+		in_use = is_in_use(proc, tty_hr * 3600, getattr(args, "tty_grace_min", 15.0) * 60, focused_surface)
 		rows.append({
 			"pid": proc["pid"],
 			"tty": proc["tty"],
@@ -524,6 +564,9 @@ def cmd_cull(args: argparse.Namespace) -> int:
 			print(f"OpenCode DB not found at {DB_PATH}")
 		return 1
 	attribute_sessions(cur, procs)
+	focused_surface = get_focused_surface_id()
+	for proc in procs:
+		proc["surface_id"], _ = get_cmux_env(proc["pid"])
 
 	now_ms = _now_ms()
 	threshold_sec = args.hours * 3600.0
@@ -544,7 +587,7 @@ def cmd_cull(args: argparse.Namespace) -> int:
 		# as idle once conv+proc are idle AND nobody wrote to it recently.
 		idle_sec = min(conv_sec, proc_sec)
 		idle_hr = idle_sec / 3600
-		in_use = tty_sec < grace_sec
+		in_use = is_in_use(proc, tty_sec, grace_sec, focused_surface)
 		stats.append((proc, conv_sec / 3600, proc_sec / 3600, tty_sec / 3600, idle_hr, in_use))
 		# Never cull two TUIs attributed to the same session unless --all is set.
 		if not args.all and ses.get("id") and ses["id"] in seen_sessions:
