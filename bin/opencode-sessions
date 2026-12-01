@@ -550,7 +550,98 @@ def cmd_status(args: argparse.Namespace) -> int:
 	return 0
 
 
+def cull_stale_pty_children(dry_run: bool, quiet: bool, hours: float) -> int:
+	"""Kill runaway children of opencode-pty daemons (agent one-liners that outlive their TUI).
+
+	Two rules: any descendant burning >80% CPU, and any headless descendant
+	(no tty) older than --hours. The daemon itself is left alone.
+	"""
+	daemons = []
+	try:
+		res = subprocess.run(
+			["ps", "-Ao", "pid=,command="],
+			capture_output=True,
+			text=True,
+		)
+		for line in res.stdout.splitlines():
+			if "opencode-pty daemon" in line:
+				try:
+					daemons.append(int(line.strip().split(None, 1)[0]))
+				except ValueError:
+					pass
+	except Exception:
+		return 0
+	if not daemons:
+		if not quiet:
+			print("No opencode-pty daemons found.")
+		return 0
+	killed = 0
+	for dpid in daemons:
+		descendants: set[int] = set()
+		frontier = [dpid]
+		for _ in range(4):
+			if not frontier:
+				break
+			try:
+				res = subprocess.run(
+					["ps", "-Ao", "ppid=,pid="],
+					capture_output=True,
+					text=True,
+				)
+			except Exception:
+				break
+			kids = [
+				int(pid_s)
+				for line in res.stdout.splitlines()
+				for ppid_s, pid_s in [line.strip().split()]
+				if len(line.strip().split()) == 2 and int(ppid_s) in frontier
+			]
+			new = [k for k in kids if k not in descendants and k != dpid]
+			descendants.update(new)
+			frontier = new
+		if not descendants:
+			continue
+		try:
+			res = subprocess.run(
+				["ps", "-ww", "-o", "pid=,%cpu=,etime=,tty=,command=", "-p", ",".join(str(p) for p in descendants)],
+				capture_output=True,
+				text=True,
+			)
+		except Exception:
+			continue
+		for line in res.stdout.splitlines():
+			parts = line.strip().split(None, 4)
+			if len(parts) < 5:
+				continue
+			pid_s, cpu_s, etime_s, tty, command = parts
+			try:
+				pid = int(pid_s)
+				cpu = float(cpu_s)
+			except ValueError:
+				continue
+			elapsed = parse_etime(etime_s)
+			min_burn_sec = float(os.environ.get("OPENSESS_PTY_MIN_BURN_SEC", "900"))
+			runaway = cpu >= 80.0 and elapsed >= min_burn_sec
+			stale_headless = elapsed >= hours * 3600.0 and tty == "??"
+			if not (runaway or stale_headless):
+				continue
+			reason = f"runaway {cpu:.0f}% CPU" if runaway else f"headless idle {elapsed / 3600:.1f}h"
+			tag = " [DRY-RUN]" if dry_run else ""
+			if dry_run:
+				print(f"  [DRY-RUN] Would kill pty child PID {pid} ({reason}): {command[:80]}{tag}")
+				continue
+			try:
+				os.kill(pid, signal.SIGKILL)
+				print(f"  \033[1;33m[CULLED]\033[0m Killed pty child PID {pid} ({reason}): {command[:80]}")
+				killed += 1
+			except ProcessLookupError:
+				pass
+	return killed
+
+
 def cmd_cull(args: argparse.Namespace) -> int:
+	if not args.skip_pty and not args.pid:
+		cull_stale_pty_children(args.dry_run, args.quiet, args.hours)
 	procs = get_live_processes()
 	if args.pid:
 		procs = [p for p in procs if p["pid"] == args.pid]
@@ -683,6 +774,7 @@ def build_parser() -> argparse.ArgumentParser:
 		help="Protect tabs with tty activity within this many minutes (default: 15)",
 	)
 	p_cull.add_argument("--pid", type=int, help="Only consider this TUI process (for targeted culls)")
+	p_cull.add_argument("--skip-pty", action="store_true", help="Skip cleanup of runaway opencode-pty daemon children")
 	p_cull.add_argument("-a", "--all", action="store_true", help="Cull all live sessions regardless of idle time or tty grace")
 	p_cull.add_argument("-n", "--dry-run", action="store_true", help="Preview which sessions would be culled")
 	p_cull.add_argument("-v", "--verbose", action="store_true", help="Show the idle breakdown for every live session")
