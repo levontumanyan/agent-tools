@@ -17,7 +17,7 @@ Every tool in `bin/` is a self-contained executable (PEP 723 `uv run --script` o
 | [`whatsapp`](src/whatsapp.swift) | CLI | Local SQLite + AppleScript UI | List recent/unread chats, full-text search messages, read threads (by contact, phone, or @username), list/extract attachments & documents, and stage drafts. |
 | [`imessage`](bin/imessage) | CLI | macOS `~/Library/Messages/chat.db` | Search and read local iMessage / SMS conversations and inspect/extract attachments (`-a` / `--attachments`). |
 | [`cal-event`](src/cal-event.swift) | CLI | macOS `EventKit` | Create, query, and manage Apple Calendar events and Apple Reminders (`--reminder`) with native iCloud sync. |
-| [`call-recordings`](src/call-recordings.swift) | CLI | Apple Notes SQLite + `Speech` + `AVFoundation` | Access, transcribe on-device via Apple Neural Engine, FTS5 Porter-stemmed search, dual-track speaker diarization (`You` vs `Remote`), lossless audio excerpt clipping, and daily Google Drive backups. |
+| [`call-recordings`](https://github.com/levontumanyan/call-recordings) | CLI | Apple Notes SQLite + `Speech` + `AVFoundation` | Access, transcribe on-device via Apple Neural Engine, FTS5 Porter-stemmed search, dual-track speaker diarization (`You` vs `Remote`), lossless audio excerpt clipping, and daily Google Drive backups. |
 | [`outlook`](bin/outlook) | CLI | Microsoft Graph API | Read, search, draft, and send Outlook emails from the terminal. |
 | [`yahoo`](bin/yahoo) | CLI | IMAP / SMTP (SSL) | Read, search, draft, and send Yahoo emails from the terminal. |
 | [`apple-pay`](bin/apple-pay) | CLI | Local macOS Wallet SQLite | Query, filter, and audit local Apple Pay card transactions on macOS. |
