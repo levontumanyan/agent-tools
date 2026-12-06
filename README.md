@@ -6,7 +6,7 @@ Every tool in `bin/` is a self-contained executable (PEP 723 `uv run --script` o
 
 # Why agent-tools?
 
-- **CLI-First + Selective MCP**: Simple data lookups (`whatsapp`, `imessage`, `cal-event`, `call-recordings`, `apple-pay`, `outlook`, `yahoo`, `download-video`, `bnbingo`, `flights`) run as fast, stateless CLI commands that don't bloat your agent's context window with dozens of MCP tool schemas.
+- **CLI-First + Selective MCP**: Simple data lookups (`whatsapp`, `imessage`, `cal-event`, `callvault`, `apple-pay`, `outlook`, `yahoo`, `download-video`, `bnbingo`, `flights`) run as fast, stateless CLI commands that don't bloat your agent's context window with dozens of MCP tool schemas.
 - **100% Local & Private**: Reads directly from local macOS SQLite databases (`ChatStorage.sqlite`, `chat.db`, `NoteStore.sqlite`, Wallet passes) and native `EventKit` APIs — no third-party cloud relays.
 - **Zero Dependency Hell**: Powered by `uv` inline script metadata (`#!/usr/bin/env -S uv run --script`). Clone once, add `bin/` to `$PATH`, and every tool manages its own isolated environment automatically.
 
@@ -17,7 +17,7 @@ Every tool in `bin/` is a self-contained executable (PEP 723 `uv run --script` o
 | [`whatsapp`](src/whatsapp.swift) | CLI | Local SQLite + AppleScript UI | List recent/unread chats, full-text search messages, read threads (by contact, phone, or @username), list/extract attachments & documents, and stage drafts. |
 | [`imessage`](bin/imessage) | CLI | macOS `~/Library/Messages/chat.db` | Search and read local iMessage / SMS conversations and inspect/extract attachments (`-a` / `--attachments`). |
 | [`cal-event`](src/cal-event.swift) | CLI | macOS `EventKit` | Create, query, and manage Apple Calendar events and Apple Reminders (`--reminder`) with native iCloud sync. |
-| [`call-recordings`](https://github.com/levontumanyan/callvault) | CLI | Apple Notes SQLite + `Speech` + `AVFoundation` | Access, transcribe on-device via Apple Neural Engine, FTS5 Porter-stemmed search, dual-track speaker diarization (`You` vs `Remote`), lossless audio excerpt clipping, and daily Google Drive backups. |
+| [`callvault`](https://github.com/levontumanyan/callvault) | CLI | Apple Notes SQLite + `Speech` + `AVFoundation` | Access, transcribe on-device via Apple Neural Engine, FTS5 Porter-stemmed search, dual-track speaker diarization (`You` vs `Remote`), lossless audio excerpt clipping, and daily Google Drive backups. |
 | [`outlook`](bin/outlook) | CLI | Microsoft Graph API | Read, search, draft, and send Outlook emails from the terminal. |
 | [`yahoo`](bin/yahoo) | CLI | IMAP / SMTP (SSL) | Read, search, draft, and send Yahoo emails from the terminal. |
 | [`apple-pay`](bin/apple-pay) | CLI | Local macOS Wallet SQLite | Query, filter, and audit local Apple Pay card transactions on macOS. |
@@ -182,16 +182,16 @@ yahoo read <uid>
 yahoo folders
 yahoo draft --to "person@example.com" --subject "Hello" --body "Draft message"
 
-# Call Recordings: list, read, search, play, clip, and backup iPhone calls to Google Drive
-call-recordings list --today
-call-recordings list --since 7d
-call-recordings read <id> -t
-call-recordings search "Amex" -t
-call-recordings clip <id> --match "disclaimer" --pad 8
-call-recordings clip <id> --start 01:15 --end 02:30
-call-recordings play <id>
-call-recordings sync
-call-recordings export <id> --out ~/Downloads
+# CallVault: list, read, search, play, clip, and backup iPhone calls to Google Drive
+callvault list --today
+callvault list --since 7d
+callvault read <id> -t
+callvault search "Amex" -t
+callvault clip <id> --match "disclaimer" --pad 8
+callvault clip <id> --start 01:15 --end 02:30
+callvault play <id>
+callvault sync
+callvault export <id> --out ~/Downloads
 
 # Calendar & Reminders: schedule an event or native Apple Reminder
 cal-event add "Dentist Appointment" --start "2026-10-20 14:00"
