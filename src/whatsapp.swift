@@ -1617,9 +1617,84 @@ func searchMessages(query: String, contact: String?, days: Int?, limit: Int) {
 	}
 }
 
+// MARK: - Subcommand: Check number
+
+struct NumberCheckResult {
+	let phone: String
+	let found: Bool
+	let source: String?
+}
+
+func checkWhatsAppNumber(target: String) -> NumberCheckResult {
+	let rawDigits = extractDigits(target)
+	let hasLetters = target.filter { $0.isLetter }.count > 0
+	guard let db = getDB() else {
+		return NumberCheckResult(phone: rawDigits, found: false, source: "db-error")
+	}
+	defer { sqlite3_close(db) }
+
+	let phone: String?
+	if rawDigits.count >= 8 && !hasLetters {
+		phone = rawDigits
+	} else {
+		phone = resolveContactPhone(db: db, contact: target)
+	}
+	guard let digits = phone, digits.count >= 8 else {
+		return NumberCheckResult(phone: rawDigits, found: false, source: nil)
+	}
+
+	let jids = ["\(digits)@s.whatsapp.net", "\(digits)@c.us"]
+	let checks: [(String, String, Int)] = [
+		("chat", "SELECT ZCONTACTJID FROM ZWACHATSESSION WHERE ZCONTACTJID IN (?, ?) OR ZCONTACTIDENTIFIER IN (?, ?) LIMIT 1", 4),
+		("group member", "SELECT ZMEMBERJID FROM ZWAGROUPMEMBER WHERE ZMEMBERJID IN (?, ?) OR ZCONTACTIDENTIFIER IN (?, ?) LIMIT 1", 4),
+		("profile name", "SELECT ZJID FROM ZWAPROFILEPUSHNAME WHERE ZJID IN (?, ?) LIMIT 1", 2),
+	]
+
+	for (source, sql, bindingCount) in checks {
+		var stmt: OpaquePointer?
+		if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+			defer { sqlite3_finalize(stmt) }
+			for i in 0..<bindingCount {
+				let jid = jids[i % 2]
+				sqlite3_bind_text(stmt, Int32(i + 1), (jid as NSString).utf8String, -1, nil)
+			}
+			if sqlite3_step(stmt) == SQLITE_ROW {
+				return NumberCheckResult(phone: digits, found: true, source: source)
+			}
+		}
+	}
+	return NumberCheckResult(phone: digits, found: false, source: nil)
+}
+
+func printNumberCheck(target: String) -> Bool {
+	let result = checkWhatsAppNumber(target: target)
+	if result.source == "db-error" {
+		fputs("Error: could not open the WhatsApp database.\n", stderr)
+		return false
+	}
+	if result.found {
+		print("ON WHATSAPP: +\(result.phone) — found in local WhatsApp data (\(result.source ?? "unknown")).")
+		return true
+	}
+	print("NOT FOUND: +\(result.phone) is not in your local WhatsApp chats, groups, or profiles.")
+	print("This does not prove the number is unregistered — LID-only contacts and people you have never messaged do not appear here. WhatsApp will show an error if it is not registered.")
+	return false
+}
+
 // MARK: - Subcommand: Draft
 
-func draftMessage(target: String, message: String) {
+func draftMessage(target: String, message: String, requireCheck: Bool = false) {
+	if requireCheck {
+		let check = checkWhatsAppNumber(target: target)
+		if check.source == "db-error" {
+			fputs("Error: could not open the WhatsApp database.\n", stderr)
+			exit(1)
+		}
+		if !check.found {
+			fputs("Refusing to draft: +\(check.phone) is not found in local WhatsApp data. Run 'whatsapp check --to <number>' for details; omit --check to force.\n", stderr)
+			exit(1)
+		}
+	}
 	guard let db = getDB() else { return }
 	let matches = findMatchingSessions(db: db, target: target)
 	let matchingSession = matches.first
@@ -1686,7 +1761,9 @@ func draftMessage(target: String, message: String) {
 
 	NSWorkspace.shared.open(url)
 	let targetDesc: String
-	if let session = matchingSession {
+	if isRawPhone {
+		targetDesc = "+\(digitsOnly)"
+	} else if let session = matchingSession {
 		let cleanPartner = cleanUnicode(session.partnerName).replacingOccurrences(of: "\u{00A0}", with: " ")
 		let userSuffix: String
 		if let u = session.username, !u.isEmpty {
@@ -2198,11 +2275,17 @@ func printUsage() {
 		whatsapp unread
 		  Shows up to 50 chats with pending unread messages.
 
+	  check:
+		whatsapp check --to <phone/contact>  (or: whatsapp check <phone/contact>)
+		  Checks whether the number appears in your local WhatsApp data (chats, group members, profiles).
+		  Exit 0 = found, 1 = not found. A miss is not proof the number is unregistered.
+
 	  draft:
-		whatsapp draft --to <contact/phone/username> --message <text>
+		whatsapp draft --to <contact/phone/username> --message <text> [--check]
 		  --to <target>    Recipient phone number (e.g. +1234567890), contact name, or @username.
 		                   Contact names and usernames are automatically resolved from your local chat history.
 		  --message <text> Message text to populate in the WhatsApp compose box.
+		  --check          Refuse to open a draft unless the number passes 'whatsapp check'.
 		  Note: This brings WhatsApp to the foreground with the chat opened and message pre-filled,
 		        allowing you to review before pressing Return to send.
 
@@ -2221,6 +2304,7 @@ func printUsage() {
 		whatsapp transcribe "Jane Doe" --limit 5
 		whatsapp play "Jane Doe" --index 1
 		whatsapp search "dinner" --days 14
+		whatsapp check --to "+18095320900"
 		whatsapp draft --to "@johndoe" --message "Hey, are we still on for lunch?"
 		whatsapp draft --to "Jane Doe" --message "Hey, are we still on for lunch?"
 		whatsapp draft --to "+1234567890" --message "Hello from my terminal!"
@@ -2448,9 +2532,28 @@ func main() {
 		}
 		searchMessages(query: query, contact: contact, days: days, limit: limit)
 
+	case "check":
+		var to = args.count >= 2 ? args[1] : nil
+		var i = 1
+		while i < args.count {
+			if args[i] == "--to", i + 1 < args.count {
+				to = args[i + 1]
+				i += 2
+			} else {
+				i += 1
+			}
+		}
+		guard let target = to else {
+			fputs("Usage: whatsapp check --to <phone/contact>\n", stderr)
+			return
+		}
+		let found = printNumberCheck(target: target)
+		exit(found ? 0 : 1)
+
 	case "draft", "send":
 		var to: String? = nil
 		var message: String? = nil
+		var requireCheck = false
 
 		var i = 1
 		while i < args.count {
@@ -2460,16 +2563,19 @@ func main() {
 			} else if args[i] == "--message", i + 1 < args.count {
 				message = args[i + 1]
 				i += 2
+			} else if args[i] == "--check" {
+				requireCheck = true
+				i += 1
 			} else {
 				i += 1
 			}
 		}
 
 		guard let target = to, let msg = message else {
-			fputs("Usage: whatsapp draft --to <contact/phone/username> --message <text>\n", stderr)
+			fputs("Usage: whatsapp draft --to <contact/phone/username> --message <text> [--check]\n", stderr)
 			return
 		}
-		draftMessage(target: target, message: msg)
+		draftMessage(target: target, message: msg, requireCheck: requireCheck)
 
 	case "help", "-h", "--help":
 		printUsage()
