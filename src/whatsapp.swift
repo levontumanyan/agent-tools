@@ -1676,25 +1676,14 @@ func printNumberCheck(target: String) -> Bool {
 		print("ON WHATSAPP: +\(result.phone) — found in local WhatsApp data (\(result.source ?? "unknown")).")
 		return true
 	}
-	print("NOT FOUND: +\(result.phone) is not in your local WhatsApp chats, groups, or profiles.")
-	print("This does not prove the number is unregistered — LID-only contacts and people you have never messaged do not appear here. WhatsApp will show an error if it is not registered.")
+	print("NOT IN LOCAL CHATS: +\(result.phone) doesn't appear in your local WhatsApp chats, groups, or profiles.")
+	print("This only means you've never messaged it — it may still be registered. Send a draft to find out; WhatsApp shows the error if it isn't.")
 	return false
 }
 
 // MARK: - Subcommand: Draft
 
-func draftMessage(target: String, message: String, requireCheck: Bool = false) {
-	if requireCheck {
-		let check = checkWhatsAppNumber(target: target)
-		if check.source == "db-error" {
-			fputs("Error: could not open the WhatsApp database.\n", stderr)
-			exit(1)
-		}
-		if !check.found {
-			fputs("Refusing to draft: +\(check.phone) is not found in local WhatsApp data. Run 'whatsapp check --to <number>' for details; omit --check to force.\n", stderr)
-			exit(1)
-		}
-	}
+func draftMessage(target: String, message: String) {
 	guard let db = getDB() else { return }
 	let matches = findMatchingSessions(db: db, target: target)
 	let matchingSession = matches.first
@@ -2278,14 +2267,13 @@ func printUsage() {
 	  check:
 		whatsapp check --to <phone/contact>  (or: whatsapp check <phone/contact>)
 		  Checks whether the number appears in your local WhatsApp data (chats, group members, profiles).
-		  Exit 0 = found, 1 = not found. A miss is not proof the number is unregistered.
+		  Exit 0 = found, 1 = not found. A miss says nothing about registration.
 
 	  draft:
-		whatsapp draft --to <contact/phone/username> --message <text> [--check]
+		whatsapp draft --to <contact/phone/username> --message <text>
 		  --to <target>    Recipient phone number (e.g. +1234567890), contact name, or @username.
 		                   Contact names and usernames are automatically resolved from your local chat history.
 		  --message <text> Message text to populate in the WhatsApp compose box.
-		  --check          Refuse to open a draft unless the number passes 'whatsapp check'.
 		  Note: This brings WhatsApp to the foreground with the chat opened and message pre-filled,
 		        allowing you to review before pressing Return to send.
 
@@ -2553,7 +2541,6 @@ func main() {
 	case "draft", "send":
 		var to: String? = nil
 		var message: String? = nil
-		var requireCheck = false
 
 		var i = 1
 		while i < args.count {
@@ -2563,19 +2550,16 @@ func main() {
 			} else if args[i] == "--message", i + 1 < args.count {
 				message = args[i + 1]
 				i += 2
-			} else if args[i] == "--check" {
-				requireCheck = true
-				i += 1
 			} else {
 				i += 1
 			}
 		}
 
 		guard let target = to, let msg = message else {
-			fputs("Usage: whatsapp draft --to <contact/phone/username> --message <text> [--check]\n", stderr)
+			fputs("Usage: whatsapp draft --to <contact/phone/username> --message <text>\n", stderr)
 			return
 		}
-		draftMessage(target: target, message: msg, requireCheck: requireCheck)
+		draftMessage(target: target, message: msg)
 
 	case "help", "-h", "--help":
 		printUsage()
